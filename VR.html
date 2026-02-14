@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FSE100 VR Engineering Lab — MVP Prototype</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Exo+2:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --cyan: #00f0ff;
+    --magenta: #ff00d4;
+    --dark: #0a0e1a;
+    --panel: rgba(10, 14, 30, 0.92);
+    --grid: rgba(0, 240, 255, 0.06);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Exo 2', sans-serif;
+    background: var(--dark);
+    color: #e0e8ff;
+    overflow: hidden;
+    height: 100vh;
+    cursor: crosshair;
+  }
+
+  /* === BOOT SCREEN === */
+  #boot-screen {
+    position: fixed; inset: 0; z-index: 1000;
+    background: var(--dark);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    transition: opacity 0.8s ease, visibility 0.8s;
+  }
+  #boot-screen.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+
+  #boot-screen h1 {
+    font-family: 'Orbitron', monospace;
+    font-size: 2.2rem;
+    color: var(--cyan);
+    text-shadow: 0 0 30px rgba(0,240,255,0.5);
+    letter-spacing: 6px;
+    margin-bottom: 12px;
+  }
+  #boot-screen p {
+    color: rgba(255,255,255,0.4);
+    font-size: 0.85rem;
+    letter-spacing: 3px;
+    margin-bottom: 40px;
+  }
+  .boot-bar-wrap {
+    width: 320px; height: 4px;
+    background: rgba(255,255,255,0.08);
+    border-radius: 4px;
+    overflow: hidden;
+    margin-bottom: 20px;
+  }
+  .boot-bar {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, var(--cyan), var(--magenta));
+    border-radius: 4px;
+    transition: width 0.3s;
+  }
+  #boot-status {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.65rem;
+    color: rgba(255,255,255,0.3);
+    letter-spacing: 2px;
+  }
+  #enter-btn {
+    margin-top: 30px;
+    padding: 14px 48px;
+    font-family: 'Orbitron', monospace;
+    font-size: 0.9rem;
+    letter-spacing: 4px;
+    color: var(--dark);
+    background: var(--cyan);
+    border: none;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.5s, transform 0.2s, box-shadow 0.2s;
+    clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+  }
+  #enter-btn:hover {
+    transform: scale(1.05);
+    box-shadow: 0 0 30px rgba(0,240,255,0.5);
+  }
+  #enter-btn.show { opacity: 1; }
+
+  /* === MAIN SCENE === */
+  #scene {
+    position: relative;
+    width: 100vw; height: 100vh;
+    perspective: 1200px;
+    overflow: hidden;
+  }
+
+  /* Animated grid floor */
+  .grid-floor {
+    position: absolute;
+    bottom: 0; left: -50%;
+    width: 200%; height: 60%;
+    background:
+      repeating-linear-gradient(90deg, var(--grid) 0, var(--grid) 1px, transparent 1px, transparent 80px),
+      repeating-linear-gradient(0deg, var(--grid) 0, var(--grid) 1px, transparent 1px, transparent 80px);
+    transform: rotateX(65deg);
+    transform-origin: bottom;
+    animation: gridScroll 8s linear infinite;
+  }
+  @keyframes gridScroll {
+    0% { background-position: 0 0; }
+    100% { background-position: 80px 80px; }
+  }
+
+  /* Scanline overlay */
+  .scanlines {
+    position: fixed; inset: 0; z-index: 5;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent 0, transparent 2px,
+      rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px
+    );
+  }
+
+  /* Ambient glow */
+  .ambient {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(120px);
+    pointer-events: none;
+    opacity: 0.25;
+  }
+  .ambient-1 { width: 500px; height: 500px; background: var(--cyan); top: -100px; left: 10%; }
+  .ambient-2 { width: 400px; height: 400px; background: var(--magenta); bottom: 0; right: 5%; }
+
+  /* === HUD === */
+  .hud-top {
+    position: fixed; top: 0; left: 0; right: 0;
+    z-index: 10; padding: 20px 30px;
+    display: flex; justify-content: space-between; align-items: center;
+    pointer-events: none;
+  }
+  .hud-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 4px;
+    color: var(--cyan);
+    text-shadow: 0 0 15px rgba(0,240,255,0.4);
+  }
+  .hud-right {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.6rem;
+    color: rgba(255,255,255,0.35);
+    letter-spacing: 2px;
+    text-align: right;
+  }
+
+  .hud-bottom {
+    position: fixed; bottom: 20px; left: 0; right: 0;
+    z-index: 10; text-align: center;
+    pointer-events: none;
+  }
+  .hud-hint {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 3px;
+    color: rgba(255,255,255,0.25);
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100% { opacity: 0.25; } 50% { opacity: 0.6; } }
+
+  /* === INTERACTIVE OBJECTS === */
+  .lab-objects {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 60px;
+    padding-bottom: 18%;
+    z-index: 4;
+  }
+
+  .lab-item {
+    position: relative;
+    width: 160px; height: 200px;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: flex-end;
+    cursor: pointer;
+    transition: transform 0.3s ease;
+  }
+  .lab-item:hover { transform: translateY(-12px) scale(1.05); }
+  .lab-item:hover .item-glow { opacity: 1; }
+  .lab-item:hover .item-label { opacity: 1; transform: translateY(0); }
+
+  .item-icon {
+    width: 110px; height: 110px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 54px;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(0,240,255,0.15);
+    border-radius: 20px;
+    backdrop-filter: blur(8px);
+    transition: border-color 0.3s, box-shadow 0.3s;
+    position: relative;
+    z-index: 2;
+  }
+  .lab-item:hover .item-icon {
+    border-color: var(--cyan);
+    box-shadow: 0 0 25px rgba(0,240,255,0.2), inset 0 0 20px rgba(0,240,255,0.05);
+  }
+
+  .item-glow {
+    position: absolute;
+    bottom: 20px;
+    width: 80px; height: 80px;
+    background: var(--cyan);
+    border-radius: 50%;
+    filter: blur(40px);
+    opacity: 0;
+    transition: opacity 0.3s;
+    z-index: 1;
+  }
+  .lab-item[data-color="magenta"] .item-glow,
+  .lab-item[data-color="magenta"]:hover .item-icon { border-color: var(--magenta); box-shadow: 0 0 25px rgba(255,0,212,0.2); }
+  .lab-item[data-color="magenta"] .item-glow { background: var(--magenta); }
+
+  .lab-item[data-color="gold"] .item-glow,
+  .lab-item[data-color="gold"]:hover .item-icon { border-color: #ffc800; box-shadow: 0 0 25px rgba(255,200,0,0.2); }
+  .lab-item[data-color="gold"] .item-glow { background: #ffc800; }
+
+  .lab-item[data-color="green"] .item-glow,
+  .lab-item[data-color="green"]:hover .item-icon { border-color: #00ff88; box-shadow: 0 0 25px rgba(0,255,136,0.2); }
+  .lab-item[data-color="green"] .item-glow { background: #00ff88; }
+
+  .lab-item[data-color="purple"] .item-glow,
+  .lab-item[data-color="purple"]:hover .item-icon { border-color: #a855f7; box-shadow: 0 0 25px rgba(168,85,247,0.2); }
+  .lab-item[data-color="purple"] .item-glow { background: #a855f7; }
+
+  .item-label {
+    margin-top: 14px;
+    font-family: 'Orbitron', monospace;
+    font-size: 0.55rem;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: rgba(255,255,255,0.7);
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity 0.3s, transform 0.3s;
+    text-align: center;
+  }
+
+  /* === DETAIL PANEL (opens when you click an object) === */
+  #detail-overlay {
+    position: fixed; inset: 0; z-index: 50;
+    background: rgba(0,0,0,0.7);
+    backdrop-filter: blur(12px);
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0; visibility: hidden;
+    transition: opacity 0.4s, visibility 0.4s;
+  }
+  #detail-overlay.open { opacity: 1; visibility: visible; }
+
+  .detail-panel {
+    width: 680px; max-width: 92vw;
+    max-height: 85vh;
+    overflow-y: auto;
+    background: var(--panel);
+    border: 1px solid rgba(0,240,255,0.12);
+    border-radius: 16px;
+    padding: 40px;
+    position: relative;
+    transform: translateY(20px) scale(0.97);
+    transition: transform 0.4s ease;
+  }
+  #detail-overlay.open .detail-panel { transform: translateY(0) scale(1); }
+
+  .detail-close {
+    position: absolute; top: 16px; right: 20px;
+    width: 36px; height: 36px;
+    background: none; border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 8px;
+    color: rgba(255,255,255,0.5);
+    font-size: 18px;
+    cursor: pointer;
+    transition: border-color 0.2s, color 0.2s;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .detail-close:hover { border-color: var(--cyan); color: var(--cyan); }
+
+  .detail-emoji { font-size: 56px; margin-bottom: 16px; }
+  .detail-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 1.3rem;
+    letter-spacing: 3px;
+    margin-bottom: 8px;
+  }
+  .detail-subtitle {
+    font-size: 0.8rem;
+    color: rgba(255,255,255,0.4);
+    letter-spacing: 1px;
+    margin-bottom: 24px;
+  }
+  .detail-section {
+    margin-bottom: 20px;
+  }
+  .detail-section h3 {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 3px;
+    color: var(--cyan);
+    margin-bottom: 8px;
+    text-transform: uppercase;
+  }
+  .detail-section p {
+    font-size: 0.9rem;
+    line-height: 1.7;
+    color: rgba(255,255,255,0.7);
+  }
+
+  /* Interactive 3D object viewer */
+  .object-viewer {
+    width: 100%; height: 220px;
+    background: rgba(0,0,0,0.3);
+    border-radius: 12px;
+    border: 1px solid rgba(0,240,255,0.08);
+    display: flex; align-items: center; justify-content: center;
+    margin-bottom: 24px;
+    position: relative;
+    overflow: hidden;
+    cursor: grab;
+  }
+  .object-viewer:active { cursor: grabbing; }
+
+  .rotating-object {
+    font-size: 100px;
+    transition: transform 0.1s;
+    user-select: none;
+    filter: drop-shadow(0 0 20px rgba(0,240,255,0.3));
+  }
+  .drag-hint {
+    position: absolute;
+    bottom: 10px;
+    font-family: 'Orbitron', monospace;
+    font-size: 0.5rem;
+    letter-spacing: 2px;
+    color: rgba(255,255,255,0.2);
+  }
+
+  /* Quiz section */
+  .quiz-box {
+    background: rgba(0,240,255,0.04);
+    border: 1px solid rgba(0,240,255,0.1);
+    border-radius: 12px;
+    padding: 20px;
+    margin-top: 20px;
+  }
+  .quiz-box h4 {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 2px;
+    color: #ffc800;
+    margin-bottom: 12px;
+  }
+  .quiz-box p {
+    font-size: 0.85rem;
+    color: rgba(255,255,255,0.65);
+    margin-bottom: 14px;
+  }
+  .quiz-options {
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .quiz-opt {
+    padding: 10px 16px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 8px;
+    font-size: 0.8rem;
+    color: rgba(255,255,255,0.6);
+    cursor: pointer;
+    transition: all 0.2s;
+    text-align: left;
+  }
+  .quiz-opt:hover {
+    border-color: var(--cyan);
+    color: #fff;
+    background: rgba(0,240,255,0.06);
+  }
+  .quiz-opt.correct {
+    border-color: #00ff88 !important;
+    background: rgba(0,255,136,0.1) !important;
+    color: #00ff88 !important;
+  }
+  .quiz-opt.wrong {
+    border-color: #ff4466 !important;
+    background: rgba(255,68,102,0.1) !important;
+    color: #ff4466 !important;
+  }
+  .quiz-feedback {
+    margin-top: 10px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    min-height: 20px;
+  }
+
+  /* Score tracker */
+  .score-bar {
+    position: fixed;
+    top: 20px; left: 50%;
+    transform: translateX(-50%);
+    z-index: 10;
+    display: flex; gap: 20px;
+    font-family: 'Orbitron', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 2px;
+    pointer-events: none;
+  }
+  .score-item { color: rgba(255,255,255,0.4); }
+  .score-item span { color: var(--cyan); font-weight: 700; }
+
+  /* Responsive */
+  @media (max-width: 768px) {
+    .lab-objects { gap: 20px; flex-wrap: wrap; padding-bottom: 25%; }
+    .lab-item { width: 100px; height: 140px; }
+    .item-icon { width: 75px; height: 75px; font-size: 36px; }
+    .detail-panel { padding: 24px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- BOOT SEQUENCE -->
+<div id="boot-screen">
+  <h1>FSE100 VR LAB</h1>
+  <p>VIRTUAL ENGINEERING EXPERIENCE</p>
+  <div class="boot-bar-wrap"><div class="boot-bar" id="boot-bar"></div></div>
+  <div id="boot-status">INITIALIZING ENVIRONMENT...</div>
+  <button id="enter-btn" onclick="enterLab()">ENTER LAB</button>
+</div>
+
+<!-- MAIN SCENE -->
+<div id="scene" style="opacity:0; transition: opacity 0.8s;">
+  <div class="grid-floor"></div>
+  <div class="ambient ambient-1"></div>
+  <div class="ambient ambient-2"></div>
+  <div class="scanlines"></div>
+
+  <!-- HUD -->
+  <div class="hud-top">
+    <div class="hud-title">FSE100 // VIRTUAL ENGINEERING LAB</div>
+    <div class="hud-right">
+      ASU FULTON SCHOOLS<br>
+      SPRING 2026 — MVP PROTOTYPE
+    </div>
+  </div>
+
+  <div class="score-bar">
+    <div class="score-item">EXPLORED: <span id="explored-count">0</span>/5</div>
+    <div class="score-item">QUIZ SCORE: <span id="quiz-score">0</span></div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="hud-hint">[ CLICK ON AN OBJECT TO INSPECT AND LEARN ]</div>
+  </div>
+
+  <!-- Lab Objects -->
+  <div class="lab-objects">
+    <div class="lab-item" data-color="cyan" data-id="bridge" onclick="openDetail('bridge')">
+      <div class="item-glow"></div>
+      <div class="item-icon">🌉</div>
+      <div class="item-label">Bridge Lab</div>
+    </div>
+    <div class="lab-item" data-color="magenta" data-id="circuit" onclick="openDetail('circuit')">
+      <div class="item-glow"></div>
+      <div class="item-icon">🔌</div>
+      <div class="item-label">Circuits</div>
+    </div>
+    <div class="lab-item" data-color="gold" data-id="gear" onclick="openDetail('gear')">
+      <div class="item-glow"></div>
+      <div class="item-icon">⚙️</div>
+      <div class="item-label">Mechanisms</div>
+    </div>
+    <div class="lab-item" data-color="green" data-id="code" onclick="openDetail('code')">
+      <div class="item-glow"></div>
+      <div class="item-icon">💻</div>
+      <div class="item-label">Code Lab</div>
+    </div>
+    <div class="lab-item" data-color="purple" data-id="rocket" onclick="openDetail('rocket')">
+      <div class="item-glow"></div>
+      <div class="item-icon">🚀</div>
+      <div class="item-label">Aerospace</div>
+    </div>
+  </div>
+</div>
+
+<!-- DETAIL OVERLAY -->
+<div id="detail-overlay" onclick="if(event.target===this)closeDetail()">
+  <div class="detail-panel" id="detail-content"></div>
+</div>
+
+<script>
+// === DATA ===
+const items = {
+  bridge: {
+    emoji: '🌉',
+    title: 'STRUCTURAL ENGINEERING',
+    subtitle: 'Bridge Design & Load Analysis',
+    color: 'var(--cyan)',
+    desc: 'In this VR station, students examine how bridges distribute forces. By clicking on structural members, you can see real-time stress visualization — areas under compression glow blue and tension members glow red. Students can add or remove supports and watch the bridge respond.',
+    concept: 'The engineering design process starts with identifying the problem: how do we span a gap safely? Students iterate through designs, testing each for load capacity. This station teaches structural analysis fundamentals including forces, moments, and material properties.',
+    quiz: {
+      question: 'A beam supported at both ends with a load in the center experiences what on its top surface?',
+      options: ['Tension', 'Compression', 'Shear only', 'No stress'],
+      correct: 1,
+      explanation: 'The top surface of a simply supported beam under center load is in compression, while the bottom surface is in tension.'
+    }
+  },
+  circuit: {
+    emoji: '🔌',
+    title: 'ELECTRICAL ENGINEERING',
+    subtitle: 'Circuit Design & Prototyping',
+    color: 'var(--magenta)',
+    desc: 'Students build virtual circuits by dragging components — resistors, capacitors, LEDs, and batteries — onto a breadboard. Connect wires by clicking pins and watch current flow animate through the circuit. Incorrect connections trigger warnings, just like a real lab.',
+    concept: 'Understanding Ohm\'s Law (V = IR) is fundamental to electrical engineering. In this VR lab, students experiment with series and parallel circuits, observing how voltage drops and current splits. They can measure values with a virtual multimeter.',
+    quiz: {
+      question: 'In a series circuit with two identical resistors, how does the current through each resistor compare?',
+      options: ['First gets more current', 'Second gets more current', 'Both get the same current', 'Depends on voltage'],
+      correct: 2,
+      explanation: 'In a series circuit, the current is the same through all components. Only voltage divides across the resistors.'
+    }
+  },
+  gear: {
+    emoji: '⚙️',
+    title: 'MECHANICAL ENGINEERING',
+    subtitle: 'Gear Systems & Motion Transfer',
+    color: '#ffc800',
+    desc: 'This station lets students assemble gear trains in 3D space. Grab gears, place them on axles, and watch how rotational motion transfers. Change gear ratios and see speed vs. torque tradeoffs in real time with animated arrows and numerical readouts.',
+    concept: 'Gear ratios determine the relationship between input and output speed/torque. A small gear driving a large gear reduces speed but increases torque — crucial for applications like car transmissions, clocks, and industrial machinery.',
+    quiz: {
+      question: 'A 10-tooth gear drives a 30-tooth gear. If the input spins at 300 RPM, what is the output speed?',
+      options: ['900 RPM', '300 RPM', '100 RPM', '30 RPM'],
+      correct: 2,
+      explanation: 'Gear ratio = 30/10 = 3:1. Output speed = 300/3 = 100 RPM. The larger gear spins slower but with more torque.'
+    }
+  },
+  code: {
+    emoji: '💻',
+    title: 'SOFTWARE ENGINEERING',
+    subtitle: 'Algorithm Visualization',
+    color: '#00ff88',
+    desc: 'Students step through sorting algorithms in a 3D space where data bars physically rearrange. They can pause execution, step forward/backward, and compare algorithms side by side. The VR environment makes abstract concepts tangible.',
+    concept: 'Algorithms are step-by-step procedures for solving problems. Sorting algorithms like Bubble Sort, Merge Sort, and Quick Sort have different time complexities. Visualizing them helps students understand why algorithm choice matters for performance.',
+    quiz: {
+      question: 'Which sorting algorithm has the best average-case time complexity?',
+      options: ['Bubble Sort — O(n²)', 'Merge Sort — O(n log n)', 'Selection Sort — O(n²)', 'They\'re all the same'],
+      correct: 1,
+      explanation: 'Merge Sort runs in O(n log n) on average, which is significantly faster than O(n²) algorithms for large datasets.'
+    }
+  },
+  rocket: {
+    emoji: '🚀',
+    title: 'AEROSPACE ENGINEERING',
+    subtitle: 'Rocket Propulsion & Trajectories',
+    color: '#a855f7',
+    desc: 'Launch virtual rockets and observe trajectory paths in 3D. Adjust thrust, angle, and fuel mass to see how they affect flight. Students can view forces (gravity, drag, thrust) as animated vectors and understand Newton\'s laws in action.',
+    concept: 'Newton\'s Third Law — every action has an equal and opposite reaction — is the foundation of rocket propulsion. In this station, students experiment with the Tsiolkovsky rocket equation and see how mass ratio affects achievable velocity (delta-v).',
+    quiz: {
+      question: 'A rocket in space fires its engine. What happens when the fuel runs out?',
+      options: ['It stops immediately', 'It slows down gradually', 'It continues at constant velocity', 'It speeds up'],
+      correct: 2,
+      explanation: 'Newton\'s First Law: an object in motion stays in motion unless acted on by an external force. In space (no air resistance), the rocket maintains its velocity.'
+    }
+  }
+};
+
+let explored = new Set();
+let quizScore = 0;
+
+// === BOOT SEQUENCE ===
+const bootMessages = [
+  'LOADING VR ENVIRONMENT...',
+  'CALIBRATING SPATIAL ENGINE...',
+  'INITIALIZING PHYSICS SIMULATION...',
+  'CONNECTING ENGINEERING MODULES...',
+  'ENVIRONMENT READY'
+];
+let bootStep = 0;
+const bootInterval = setInterval(() => {
+  bootStep++;
+  const pct = Math.min(bootStep * 22, 100);
+  document.getElementById('boot-bar').style.width = pct + '%';
+  if (bootStep <= bootMessages.length) {
+    document.getElementById('boot-status').textContent = bootMessages[Math.min(bootStep - 1, bootMessages.length - 1)];
+  }
+  if (pct >= 100) {
+    clearInterval(bootInterval);
+    document.getElementById('enter-btn').classList.add('show');
+  }
+}, 500);
+
+function enterLab() {
+  document.getElementById('boot-screen').classList.add('hidden');
+  document.getElementById('scene').style.opacity = '1';
+}
+
+// === DETAIL PANEL ===
+function openDetail(id) {
+  const item = items[id];
+  explored.add(id);
+  document.getElementById('explored-count').textContent = explored.size;
+
+  const html = `
+    <button class="detail-close" onclick="closeDetail()">✕</button>
+    <div class="detail-emoji">${item.emoji}</div>
+    <div class="detail-title" style="color:${item.color}">${item.title}</div>
+    <div class="detail-subtitle">${item.subtitle}</div>
+
+    <div class="object-viewer" id="obj-viewer"
+         onmousedown="startDrag(event)" onmousemove="onDrag(event)"
+         onmouseup="stopDrag()" onmouseleave="stopDrag()"
+         ontouchstart="startDrag(event)" ontouchmove="onDrag(event)" ontouchend="stopDrag()">
+      <div class="rotating-object" id="rot-obj">${item.emoji}</div>
+      <div class="drag-hint">← DRAG TO ROTATE →</div>
+    </div>
+
+    <div class="detail-section">
+      <h3>WHAT YOU'LL DO IN VR</h3>
+      <p>${item.desc}</p>
+    </div>
+    <div class="detail-section">
+      <h3>ENGINEERING CONCEPT</h3>
+      <p>${item.concept}</p>
+    </div>
+
+    <div class="quiz-box">
+      <h4>⚡ QUICK CHALLENGE</h4>
+      <p>${item.quiz.question}</p>
+      <div class="quiz-options" id="quiz-options">
+        ${item.quiz.options.map((opt, i) => `
+          <div class="quiz-opt" onclick="checkAnswer(${i}, ${item.quiz.correct}, this, '${id}')">${opt}</div>
+        `).join('')}
+      </div>
+      <div class="quiz-feedback" id="quiz-feedback"></div>
+    </div>
+  `;
+  document.getElementById('detail-content').innerHTML = html;
+  document.getElementById('detail-overlay').classList.add('open');
+
+  // Auto-rotate
+  autoRotate(id);
+}
+
+function closeDetail() {
+  document.getElementById('detail-overlay').classList.remove('open');
+}
+
+// === DRAG TO ROTATE ===
+let dragging = false;
+let dragStartX = 0;
+let currentRotation = 0;
+let autoRotId = null;
+
+function startDrag(e) {
+  dragging = true;
+  dragStartX = e.clientX || e.touches[0].clientX;
+  if (autoRotId) cancelAnimationFrame(autoRotId);
+}
+function onDrag(e) {
+  if (!dragging) return;
+  const x = e.clientX || e.touches[0].clientX;
+  const delta = x - dragStartX;
+  currentRotation += delta * 0.8;
+  dragStartX = x;
+  const obj = document.getElementById('rot-obj');
+  if (obj) {
+    obj.style.transform = `rotateY(${currentRotation}deg) scale(${1 + Math.abs(Math.sin(currentRotation * Math.PI / 180)) * 0.15})`;
+  }
+}
+function stopDrag() { dragging = false; }
+
+function autoRotate() {
+  let angle = 0;
+  function spin() {
+    if (dragging) { autoRotId = requestAnimationFrame(spin); return; }
+    angle += 0.4;
+    const obj = document.getElementById('rot-obj');
+    if (obj) {
+      currentRotation = angle;
+      obj.style.transform = `rotateY(${angle}deg) scale(${1 + Math.abs(Math.sin(angle * Math.PI / 180)) * 0.15})`;
+    }
+    autoRotId = requestAnimationFrame(spin);
+  }
+  spin();
+}
+
+// === QUIZ ===
+const answered = new Set();
+function checkAnswer(selected, correct, el, itemId) {
+  if (answered.has(itemId)) return;
+  answered.add(itemId);
+
+  const options = document.querySelectorAll('#quiz-options .quiz-opt');
+  options.forEach((opt, i) => {
+    if (i === correct) opt.classList.add('correct');
+    else if (i === selected && i !== correct) opt.classList.add('wrong');
+    opt.style.pointerEvents = 'none';
+  });
+
+  const feedback = document.getElementById('quiz-feedback');
+  if (selected === correct) {
+    quizScore++;
+    document.getElementById('quiz-score').textContent = quizScore;
+    feedback.style.color = '#00ff88';
+    feedback.textContent = '✓ Correct! ' + items[itemId].quiz.explanation;
+  } else {
+    feedback.style.color = '#ff4466';
+    feedback.textContent = '✗ Not quite. ' + items[itemId].quiz.explanation;
+  }
+}
+
+// Keyboard close
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeDetail();
+});
+</script>
+</body>
+</html>
